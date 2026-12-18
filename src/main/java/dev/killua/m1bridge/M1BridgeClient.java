@@ -1,6 +1,7 @@
 package dev.killua.m1bridge;
 
 import dev.killua.m1bridge.lan.LanControlServer;
+import dev.killua.m1bridge.control.ClientInputController;
 import dev.killua.m1bridge.protocol.M1Protocol;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
@@ -50,6 +51,7 @@ public final class M1BridgeClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientInputController.initialize();
         LOGGER.info("M1 Bridge loaded; waiting for M1's endpoint at 127.0.0.1:26000.");
         try {
             lanServer = new LanControlServer();
@@ -198,6 +200,10 @@ public final class M1BridgeClient implements ClientModInitializer {
         return active.sendCommand(command);
     }
 
+    public static boolean isWorldLoaded() {
+        return worldLoaded;
+    }
+
     public static boolean isM1Connected() {
         M1Protocol active = connection;
         return active != null && active.isConnected();
@@ -205,6 +211,7 @@ public final class M1BridgeClient implements ClientModInitializer {
 
     private static void shutdown() {
         if (!RUNNING.compareAndSet(true, false)) return;
+        ClientInputController.stop();
         M1Protocol active = connection;
         if (active != null) active.close();
         LanControlServer server = lanServer;
