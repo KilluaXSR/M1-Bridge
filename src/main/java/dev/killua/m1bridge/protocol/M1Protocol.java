@@ -53,6 +53,7 @@ public final class M1Protocol implements AutoCloseable {
                 Math.toIntExact(CONNECT_TIMEOUT.toMillis()));
         socket.setTcpNoDelay(true);
         socket.setKeepAlive(true);
+        socket.setSoTimeout(5_000); // Bound the greeting and RAW ON handshake reads.
 
         reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
@@ -62,6 +63,7 @@ public final class M1Protocol implements AutoCloseable {
         writer.newLine();
         writer.flush();
         readFrame(reader); // RAW ON acknowledgement.
+        socket.setSoTimeout(0); // The dedicated reader owns subsequent blocking reads.
 
         readerThread = new Thread(this::readLoop, "M1-Bridge-M1-Reader");
         readerThread.setDaemon(true);
