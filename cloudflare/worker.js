@@ -25,6 +25,7 @@ export class M1Relay {
       server.addEventListener("error", () => this.clearSocket(server));
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (url.pathname === "/pair" && request.method === "GET") return new Response(PAIR_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     if (url.pathname === "/pair" && request.method === "POST") return this.pair(request);
     if (url.pathname === "/command" && request.method === "POST") return this.forwardCommand(request);
     if (url.pathname === "/status" && request.method === "GET") {
