@@ -6,31 +6,34 @@ import dev.killua.m1bridge.M1BridgeClient;
 import dev.killua.m1bridge.control.ClientInputController;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.WebSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import java.io.*;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /**
- * Outbound-only WSS client for the Cloudflare relay. It never opens an inbound
- * phone port and accepts only short-lived, bounded movement frames.
+ * Android-compatible outbound WSS client. Uses the platform TLS stack and a
+ * small RFC 6455 framing implementation; it does not depend on java.net.http.
  */
 public final class CloudflareRelayClient implements AutoCloseable {
-    private static final URI ENDPOINT = URI.create("wss://m1-control-bridge.m1-control-bridge.workers.dev/ws");
-    private static final String PAIR_URL = "https://m1-control-bridge.m1-control-bridge.workers.dev/pair";
+    private static final String HOST = "m1-control-bridge.m1-control-bridge.workers.dev";
+    private static final int PORT = 443;
+    private static final String PATH = "/ws";
     private static final Path TOKEN_FILE = FabricLoader.getInstance().getConfigDir().resolve("m1-bridge-relay.token");
+    private static final int MAX_FRAME = 8192;
 
     private final Supplier<String> pairingCode;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final SecureRandom random = new SecureRandom();
     private final Set<String> seenCommands = new LinkedHashSet<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "M1-Cloudflare-Relay");
@@ -38,7 +41,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
         return t;
     });
     private volatile String token;
-    private volatile WebSocket activeSocket;
+    private volatile SSLSocket activeSocket;
 
     public CloudflareRelayClient(Supplier<String> pairingCode) {
         this.pairingCode = pairingCode;
@@ -50,34 +53,28 @@ public final class CloudflareRelayClient implements AutoCloseable {
     }
 
     private void connectionLoop() {
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(12))
-                .build();
         while (running.get()) {
-            CountDownLatch closed = new CountDownLatch(1);
-            RelayListener listener = new RelayListener(closed);
-            try {
-                WebSocket socket = client.newWebSocketBuilder()
-                        .connectTimeout(Duration.ofSeconds(12))
-                        .buildAsync(ENDPOINT, listener)
-                        .get(15, TimeUnit.SECONDS);
+            try (SSLSocket socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket()) {
                 activeSocket = socket;
+                socket.connect(new InetSocketAddress(HOST, PORT), 12000);
+                socket.setSoTimeout(30000);
+                socket.startHandshake();
+                InputStream input = new BufferedInputStream(socket.getInputStream());
+                OutputStream output = new BufferedOutputStream(socket.getOutputStream());
+                performUpgrade(input, output);
                 String currentToken = token;
                 if (currentToken != null && !currentToken.isBlank()) {
-                    send(socket, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\"}");
+                    sendText(output, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\"}");
                 } else {
                     String code = pairingCode.get();
-                    if (code == null || !code.matches("[0-9]{8}")) {
-                        throw new IOException("Pairing code is unavailable.");
-                    }
-                    send(socket, "{\"type\":\"hello\",\"pairingCode\":\"" + code + "\"}");
+                    if (code == null || !code.matches("[0-9]{8}")) throw new IOException("Pairing code unavailable");
+                    sendText(output, "{\"type\":\"hello\",\"pairingCode\":\"" + code + "\"}");
                 }
-                closed.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
+                readLoop(input, output);
+            } catch (SocketTimeoutException e) {
+                if (running.get()) M1BridgeClient.LOGGER.debug("Cloudflare relay idle timeout");
             } catch (Exception e) {
-                if (running.get()) M1BridgeClient.notifyUser("تعذر اتصال Cloudflare؛ ستتم إعادة المحاولة.");
+                if (running.get()) M1BridgeClient.LOGGER.warn("Cloudflare relay disconnected: {}", e.getMessage());
             } finally {
                 activeSocket = null;
                 ClientInputController.stop();
@@ -87,50 +84,85 @@ public final class CloudflareRelayClient implements AutoCloseable {
                 catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             }
         }
-        client.shutdownNow();
     }
 
-    private final class RelayListener implements WebSocket.Listener {
-        private final CountDownLatch closed;
-        private final StringBuilder fragments = new StringBuilder();
+    private void performUpgrade(InputStream input, OutputStream output) throws Exception {
+        byte[] nonce = new byte[16];
+        random.nextBytes(nonce);
+        String key = Base64.getEncoder().encodeToString(nonce);
+        String request = "GET " + PATH + " HTTP/1.1\r\nHost: " + HOST + "\r\n"
+                + "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                + "Sec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n"
+                + "Origin: https://" + HOST + "\r\n\r\n";
+        output.write(request.getBytes(StandardCharsets.US_ASCII));
+        output.flush();
 
-        private RelayListener(CountDownLatch closed) { this.closed = closed; }
-
-        @Override public void onOpen(WebSocket webSocket) {
-            webSocket.request(1);
+        String status = readHttpLine(input);
+        if (status == null || !status.contains(" 101 ")) throw new IOException("WebSocket upgrade rejected: " + status);
+        Map<String, String> headers = new HashMap<>();
+        String line;
+        while ((line = readHttpLine(input)) != null && !line.isEmpty()) {
+            int colon = line.indexOf(':');
+            if (colon > 0) headers.put(line.substring(0, colon).trim().toLowerCase(Locale.ROOT),
+                    line.substring(colon + 1).trim());
         }
+        String accept = headers.get("sec-websocket-accept");
+        String expected = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
+                .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)));
+        if (!expected.equals(accept)) throw new IOException("Invalid WebSocket handshake response");
+    }
 
-        @Override public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-            fragments.append(data);
-            if (last) {
-                String message = fragments.toString();
-                fragments.setLength(0);
-                handleMessage(webSocket, message);
+    private static String readHttpLine(InputStream input) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        int value;
+        while ((value = input.read()) != -1) {
+            if (value == '\n') break;
+            if (value != '\r') bytes.write(value);
+            if (bytes.size() > 4096) throw new IOException("HTTP header too long");
+        }
+        if (value == -1 && bytes.size() == 0) return null;
+        return bytes.toString(StandardCharsets.US_ASCII);
+    }
+
+    private void readLoop(InputStream input, OutputStream output) throws IOException {
+        while (running.get()) {
+            int first = input.read();
+            if (first < 0) throw new EOFException("Relay socket closed");
+            int second = input.read();
+            if (second < 0) throw new EOFException("Incomplete WebSocket frame");
+            int opcode = first & 0x0F;
+            boolean masked = (second & 0x80) != 0;
+            long length = second & 0x7F;
+            if (length == 126) length = ((input.read() & 0xff) << 8) | (input.read() & 0xff);
+            else if (length == 127) throw new IOException("Oversized relay frame");
+            if (length > MAX_FRAME) throw new IOException("Relay frame exceeds limit");
+            byte[] mask = masked ? input.readNBytes(4) : null;
+            if (masked && mask.length != 4) throw new EOFException("Incomplete mask");
+            byte[] payload = input.readNBytes((int) length);
+            if (payload.length != length) throw new EOFException("Incomplete WebSocket payload");
+            if (masked) for (int i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+
+            if (opcode == 8) {
+                if (payload.length >= 2) {
+                    int closeCode = ((payload[0] & 0xff) << 8) | (payload[1] & 0xff);
+                    if (closeCode == 1008) clearToken();
+                }
+                sendFrame(output, 8, payload);
+                return;
             }
-            webSocket.request(1);
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            if (statusCode == 1008) clearToken();
-            ClientInputController.stop();
-            closed.countDown();
-            return CompletableFuture.completedFuture(null);
-        }
-
-        @Override public void onError(WebSocket webSocket, Throwable error) {
-            ClientInputController.stop();
-            closed.countDown();
+            if (opcode == 9) { sendFrame(output, 10, payload); continue; }
+            if (opcode == 10) continue;
+            if (opcode == 1) handleMessage(new String(payload, StandardCharsets.UTF_8));
         }
     }
 
-    private void handleMessage(WebSocket socket, String raw) {
+    private void handleMessage(String raw) {
         try {
             JsonObject message = JsonParser.parseString(raw).getAsJsonObject();
             String type = message.has("type") ? message.get("type").getAsString() : "";
             switch (type) {
                 case "pair_pending" -> M1BridgeClient.notifyUser(
-                        "الاتصال السحابي ينتظر الاقتران. افتح صفحة /pair في رابط M1 Bridge وأدخل رمز الاقتران الظاهر هنا.");
+                        "اتصال Cloudflare ينتظر الاقتران. افتح https://" + HOST + "/pair وأدخل رمز الاقتران الظاهر في Minecraft.");
                 case "paired" -> {
                     String newToken = message.get("token").getAsString();
                     if (newToken.length() < 40 || newToken.length() > 128) throw new IllegalArgumentException("Invalid relay token");
@@ -153,9 +185,8 @@ public final class CloudflareRelayClient implements AutoCloseable {
         long expiresAt = command.has("expiresAt") ? command.get("expiresAt").getAsLong() : 0;
         long now = System.currentTimeMillis();
         if (id.length() < 8 || id.length() > 80 || issuedAt > now + 2000 ||
-                now - issuedAt > 10_000 || expiresAt < now || expiresAt <= issuedAt ||
-                expiresAt - issuedAt > 10_000 || !remember(id)) return;
-
+                now - issuedAt > 10000 || expiresAt < now || expiresAt <= issuedAt ||
+                expiresAt - issuedAt > 10000 || !remember(id)) return;
         if ("stop".equals(command.get("type").getAsString())) {
             ClientInputController.stop();
             return;
@@ -164,9 +195,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
         if (!command.has("keys") || !command.get("keys").isJsonArray()) return;
         Set<String> keys = new LinkedHashSet<>();
         command.getAsJsonArray("keys").forEach(value -> {
-            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
-                throw new IllegalArgumentException("Invalid key");
-            }
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) throw new IllegalArgumentException("Invalid key");
             keys.add(value.getAsString());
         });
         int ticks = command.get("durationTicks").getAsInt();
@@ -183,8 +212,24 @@ public final class CloudflareRelayClient implements AutoCloseable {
         return true;
     }
 
-    private static void send(WebSocket socket, String text) {
-        socket.sendText(text, true).join();
+    private void sendText(OutputStream output, String text) throws IOException {
+        sendFrame(output, 1, text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void sendFrame(OutputStream output, int opcode, byte[] payload) throws IOException {
+        if (payload.length > MAX_FRAME) throw new IOException("Frame too large");
+        output.write(0x80 | opcode);
+        if (payload.length < 126) output.write(0x80 | payload.length);
+        else {
+            output.write(0x80 | 126);
+            output.write((payload.length >>> 8) & 0xff);
+            output.write(payload.length & 0xff);
+        }
+        byte[] mask = new byte[4];
+        random.nextBytes(mask);
+        output.write(mask);
+        for (int i = 0; i < payload.length; i++) output.write(payload[i] ^ mask[i & 3]);
+        output.flush();
     }
 
     private String readToken() {
@@ -213,8 +258,8 @@ public final class CloudflareRelayClient implements AutoCloseable {
 
     @Override public void close() {
         if (!running.compareAndSet(true, false)) return;
-        WebSocket socket = activeSocket;
-        if (socket != null) socket.sendClose(WebSocket.NORMAL_CLOSURE, "Client shutdown");
+        SSLSocket socket = activeSocket;
+        if (socket != null) try { socket.close(); } catch (IOException ignored) { }
         ClientInputController.stop();
         worker.shutdownNow();
     }
