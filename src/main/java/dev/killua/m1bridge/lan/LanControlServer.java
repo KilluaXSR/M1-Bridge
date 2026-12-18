@@ -137,7 +137,7 @@ public final class LanControlServer implements AutoCloseable {
                 StringBuilder json = new StringBuilder("{\"lines\":[");
                 for (int i = 0; i < result.size(); i++) {
                     if (i > 0) json.append(',');
-                    json.append(com.google.gson.JsonPrimitive.quoteString(result.get(i)));
+                    json.append(new com.google.gson.Gson().toJson(result.get(i)));
                 }
                 json.append("]}");
                 respond(output, 200, "application/json; charset=utf-8", json.toString());
@@ -224,8 +224,8 @@ public final class LanControlServer implements AutoCloseable {
     }
 
     private static String jsonEscape(String value) {
-        return com.google.gson.GsonBuilder.class.getName().isEmpty() ? "" :
-                new com.google.gson.Gson().toJson(value == null ? "Request failed" : value).replaceAll("^\\"|\\"$", "");
+        String quoted = new com.google.gson.Gson().toJson(value == null ? "Request failed" : value);
+        return quoted.substring(1, quoted.length() - 1);
     }
 
     private static boolean constantTimeEquals(String a, String b) {
