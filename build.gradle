@@ -9,12 +9,14 @@ base { archivesName = project.archives_base_name }
 
 repositories {
     mavenCentral()
+    maven { url = "https://maven.fabricmc.net/" }
 }
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     // Fabric Loom's 26.x non-obfuscated setup exposes loader through localRuntime.
     compileOnly localRuntime("net.fabricmc:fabric-loader:${project.loader_version}")
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.161.2+26.2"
 }
 
 processResources {
