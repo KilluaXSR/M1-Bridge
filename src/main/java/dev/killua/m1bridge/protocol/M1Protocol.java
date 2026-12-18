@@ -118,7 +118,10 @@ public final class M1Protocol implements AutoCloseable {
                     throw new IOException("M1 response exceeded the frame line limit");
                 }
             }
-            if (!closed.get()) failPending(new IOException("M1 closed the connection"));
+            if (!closed.get()) {
+                failPending(new IOException("M1 closed the connection"));
+                close();
+            }
         } catch (IOException | RuntimeException e) {
             if (!closed.get()) {
                 failPending(e);
