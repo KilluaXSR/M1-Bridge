@@ -1,12 +1,27 @@
 # M1-Bridge
 
-A lightweight, authenticated LAN companion for the M1 Minecraft mod, designed for Fold Craft Launcher (FCL) on Android.
+A Fabric companion mod for M1, running inside Minecraft/Fold Craft Launcher (FCL) on Android. The project is evolving from a local command bridge into the execution and perception layer for an AI Minecraft player.
 
-## Goal
+## Product goal
 
-Let a second device on the same trusted Wi-Fi network (initially an iPad) send commands to the M1 mod running inside Minecraft on the Android phone, without running Termux or a separate Node.js process beside Minecraft.
+The intended end state is an AI agent that can play Minecraft like an ordinary player:
+- perceive the actual game view and understand the surrounding world;
+- combine screenshots with structured player/world state;
+- plan short steps toward a natural-language goal;
+- control movement, jumping, sprinting, sneaking and camera direction with simultaneous inputs;
+- observe the result, verify progress and adapt its next action.
 
-## Confirmed M1 protocol
+The required loop is **perceive -> reason -> act -> verify -> repeat**. The current branch is an intermediate prototype, not a completed autonomous player.
+
+## Current architecture
+
+1. **M1 protocol client:** connects to M1 at `127.0.0.1:26000`, preserves response framing and serializes requests.
+2. **Authenticated LAN bridge:** exposes a local pairing-protected control surface to a second device on the same trusted Wi-Fi.
+3. **Tick-driven input controller:** applies bounded simultaneous player inputs on Minecraft's client thread. This code is awaiting successful CI and in-game validation.
+4. **Planned perception layer:** timestamped structured observations plus a screenshot of the actual rendered game view. Screenshot capture is not implemented yet.
+5. **Planned agent/transport layer:** persistent low-latency local transport, planning, feedback and (later) separately secured remote relay integration.
+
+## Confirmed M1 protocol facts
 
 - M1 listens on loopback at `127.0.0.1:26000`.
 - Only one M1 TCP client is supported at a time.
@@ -15,47 +30,35 @@ Let a second device on the same trusted Wi-Fi network (initially an iPad) send c
 - Unsolicited event lines may arrive between command replies and must not be lost.
 - M1 is available only after the game client has loaded a world.
 
-The companion must preserve bytes after a reply sentinel and serialize requests so replies cannot become desynchronized.
+The companion preserves bytes after a reply sentinel and serializes requests so replies cannot become desynchronized. Do not send concurrent requests through the same M1 stream.
 
-## Proposed architecture (to validate before implementation)
-
-Prefer a small Fabric companion mod running inside the same Minecraft/FCL process:
-
-1. A local TCP client connects to M1 at `127.0.0.1:26000`.
-2. A minimal HTTP/WebSocket server exposes a control page and command channel to the iPad over the local Wi-Fi network.
-3. The LAN interface is protected by a one-time pairing secret / bearer token, with explicit pairing and the ability to revoke it.
-4. The bridge serializes commands, handles the `<<END` framing correctly, and forwards asynchronous M1 events separately.
-5. The bridge stops cleanly when the game client exits and reconnects when the M1 socket becomes available.
-
-This design avoids a second runtime process. It is a proposal, not yet a verified implementation: compatibility with the exact Minecraft 26.2 + Fabric environment and FCL's Android runtime must be tested.
-
-## Security requirements
+## Security and reliability
 
 - Never expose the bridge to the public internet.
-- Do not ship with unauthenticated LAN control.
-- Bind only to the phone's LAN interface / intended local network, not a public interface.
-- Require a strong random pairing secret; do not put it in public logs or repository files.
-- Validate origin/host and authenticate every command connection.
-- Support revoking paired clients and stopping the listener.
-- Do not accept arbitrary shell commands; the bridge forwards only M1 protocol commands.
-- One M1 socket and one serialized command queue only.
+- Require pairing and authenticate every control request.
+- Keep the bridge bound to the phone's private LAN interface.
+- Revoke paired clients when access is no longer needed.
+- Do not commit pairing codes, bearer tokens or API credentials.
+- Do not expose arbitrary shell or unrestricted server commands.
+- Ask before destructive world edits or replacing existing blocks.
+- Do not add attack/combat automation.
+- Release all held inputs on stop, GUI open, disconnect, world unload and shutdown.
 
-## Implementation stages
+## Development roadmap
 
-1. **Compatibility audit:** verify M1 0.17.5, Minecraft 26.2, Fabric Loader/API, Java runtime, and FCL networking constraints.
-2. **Protocol core:** implement and unit-test M1 TCP framing, greeting discard, RAW ON, queued commands, sentinel handling, and asynchronous events.
-3. **LAN control:** add authenticated pairing, minimal responsive web UI, status, send, stop, and event display.
-4. **Android/FCL validation:** build the mod, install it in the per-version mods folder, test with the world loaded, then connect from the iPad.
-5. **Hardening:** test disconnects, reconnects, malformed requests, duplicate clients, and shutdown.
+1. Resolve Minecraft 26.2 API compatibility and achieve a clean CI build.
+2. Validate simultaneous movement/camera input in the actual Android/FCL game.
+3. Add timestamped structured observations (player state, inventory, nearby world).
+4. Add actual rendered-frame screenshot capture and a protected local observation endpoint.
+5. Upgrade to a persistent low-latency local transport with heartbeat and cancellation.
+6. Implement the perception/planning/action/feedback loop.
+7. Evaluate a secure remote relay separately; GitHub is for code and CI, not real-time gameplay.
 
-## Explicit non-goals
+See [docs/multi-action-control.md](docs/multi-action-control.md) for the full architecture and acceptance criteria.
 
-- No cloud server or paid API key.
-- No login/account system.
-- No direct claim that this makes the current ChatGPT conversation automatically connect to the phone. It first provides a secure local control surface; ChatGPT-to-LAN integration is a separate capability that must be proven.
-- No changes to the original M1 mod or its repository.
+## Explicit limitations
 
-## Upstream references
-
-- M1 source and build guide: https://github.com/Kishku7/m1
-- Official MCP-Minecraft bridge: https://github.com/Kishku7/m1/tree/main/mcp-minecraft
+- The current ChatGPT conversation cannot directly access the phone's private LAN address.
+- GitHub Actions builds and repository updates do not provide a live gameplay connection.
+- The current local HTTP control surface is not yet a verified real-time remote-control path.
+- Screenshot perception, autonomous planning and remote relay are not implemented.
