@@ -1,6 +1,7 @@
 package dev.killua.m1bridge;
 
 import dev.killua.m1bridge.protocol.M1Protocol;
+import dev.killua.m1bridge.lan.LanControlServer;
 import net.fabricmc.api.ClientModInitializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,10 +32,17 @@ public final class M1BridgeClient implements ClientModInitializer {
     });
 
     private static volatile M1Protocol connection;
+    private static volatile LanControlServer lanServer;
 
     @Override
     public void onInitializeClient() {
         LOGGER.info("M1 Bridge loaded; waiting for M1's in-world endpoint at 127.0.0.1:26000.");
+        try {
+            lanServer = new LanControlServer();
+            lanServer.start();
+        } catch (IOException e) {
+            LOGGER.warn("LAN control page is unavailable: {}", e.getMessage());
+        }
         WORKER.execute(M1BridgeClient::connectionLoop);
         Runtime.getRuntime().addShutdownHook(new Thread(M1BridgeClient::shutdown, "M1-Bridge-Shutdown"));
     }
@@ -80,7 +88,7 @@ public final class M1BridgeClient implements ClientModInitializer {
      * Executes one M1 command on the bridge worker. This API is intended for
      * the authenticated LAN controller added in the next implementation stage.
      */
-    public static List<String> executeM1Command(String command) throws IOException {
+    public static synchronized List<String> executeM1Command(String command) throws IOException {
         M1Protocol active = connection;
         if (active == null || !active.isConnected()) {
             throw new IOException("M1 is not connected. Load a Minecraft world first.");
@@ -97,6 +105,8 @@ public final class M1BridgeClient implements ClientModInitializer {
         if (!RUNNING.compareAndSet(true, false)) return;
         M1Protocol active = connection;
         if (active != null) active.close();
+        LanControlServer server = lanServer;
+        if (server != null) server.close();
         WORKER.shutdownNow();
     }
 }
