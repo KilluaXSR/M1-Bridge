@@ -47,8 +47,16 @@ public final class LanControlServer implements AutoCloseable {
         acceptThread = new Thread(this::acceptLoop, "M1-Bridge-LAN-Accept");
         acceptThread.setDaemon(true);
         acceptThread.start();
-        M1BridgeClient.LOGGER.info("M1 Bridge control page: http://{}:{}/ (pairing code: {})",
-                bindAddress, PORT, pairingCode);
+        M1BridgeClient.LOGGER.info("M1 Bridge control page is ready at http://{}:{}/ (pairing details are shown in Minecraft chat).",
+                bindAddress, PORT);
+    }
+
+    public String getControlUrl() {
+        return "http://" + bindAddress + ":" + PORT + "/";
+    }
+
+    public String getPairingCode() {
+        return pairingCode;
     }
 
     private void acceptLoop() {
