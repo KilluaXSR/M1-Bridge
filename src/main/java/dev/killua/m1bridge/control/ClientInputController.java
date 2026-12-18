@@ -29,20 +29,27 @@ public final class ClientInputController {
                 || !Float.isFinite(yawDelta) || !Float.isFinite(pitchDelta)
                 || Math.abs(yawDelta) > MAX_LOOK_DELTA || Math.abs(pitchDelta) > MAX_LOOK_DELTA) return false;
         PENDING.set(new Frame(Set.copyOf(keys), durationTicks, yawDelta, pitchDelta));
-        STOP_REQUESTED.set(false);
         return true;
     }
 
+    /** Stop has priority over queued frames and is consumed on the next client tick. */
     public static void stop() {
         PENDING.set(null);
         STOP_REQUESTED.set(true);
     }
 
     private static void tick(Minecraft client) {
-        if (STOP_REQUESTED.getAndSet(false) || client.player == null || client.level == null || client.screen != null) {
+        // In 26.2 the active screen is owned by Gui, not Minecraft directly.
+        if (STOP_REQUESTED.getAndSet(false)) {
+            PENDING.set(null);
             release(client);
             return;
         }
+        if (client.player == null || client.level == null || client.gui.screen() != null) {
+            release(client);
+            return;
+        }
+
         Frame next = PENDING.getAndSet(null);
         if (next != null) {
             heldKeys = next.keys();
