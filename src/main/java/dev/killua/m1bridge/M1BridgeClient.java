@@ -86,7 +86,7 @@ public final class M1BridgeClient implements ClientModInitializer {
         String message;
         while ((message = CHAT_NOTICES.poll()) != null) {
             if (client.player != null) {
-                client.player.displayClientMessage(Component.literal("[M1 Bridge] " + message).withStyle(ChatFormatting.RED), false);
+                client.gui.getChat().addMessage(Component.literal("[M1 Bridge] " + message).withStyle(ChatFormatting.RED));
             } else {
                 CHAT_NOTICES.add(message);
                 break;
