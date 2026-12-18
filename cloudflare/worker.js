@@ -12,7 +12,7 @@ export class M1Relay {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/connect") {
+    if (url.pathname === "/ws") {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket required", { status: 426 });
       const pair = new WebSocketPair();
       const client = pair[0];
@@ -175,9 +175,7 @@ export default {
     }
     const id = env.M1_RELAY.idFromName(DEVICE_ID);
     const stub = env.M1_RELAY.get(id);
-    if (url.pathname === "/ws") return stub.fetch(new Request("https://relay/connect", request));
-    if (url.pathname === "/pair" && request.method === "POST") return stub.fetch(new Request("https://relay/pair", request));
-    if (url.pathname === "/status") return stub.fetch(new Request("https://relay/status", request));
+    if (url.pathname === "/ws" || url.pathname === "/pair" || url.pathname === "/status") return stub.fetch(request);
     return new Response("Not found", { status: 404 });
   },
   async queue(batch, env) {
