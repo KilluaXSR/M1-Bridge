@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "m1_bridge",
+  "version": "${version}",
+  "name": "M1 Bridge",
+  "description": "A lightweight, authenticated LAN companion bridge for the M1 Minecraft mod.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.killua.m1bridge.M1BridgeClient"] },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.2",
+    "java": ">=25"
+  }
+}
