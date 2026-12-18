@@ -12,10 +12,9 @@ repositories {
 }
 
 dependencies {
-    // Minecraft 26.x is distributed in a non-obfuscated environment.
-    // Loom must not be configured with Mojang or intermediary mappings here.
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    // Fabric Loom's 26.x non-obfuscated setup exposes loader through localRuntime.
+    compileOnly localRuntime("net.fabricmc:fabric-loader:${project.loader_version}")
 }
 
 processResources {
