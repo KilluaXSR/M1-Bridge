@@ -2,24 +2,37 @@ plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
 }
+
 version = project.mod_version
 group = project.maven_group
 base { archivesName = project.archives_base_name }
-repositories { mavenCentral() }
+
+repositories {
+    mavenCentral()
+}
+
 dependencies {
+    // Minecraft 26.x is distributed in a non-obfuscated environment.
+    // Loom must not be configured with Mojang or intermediary mappings here.
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 }
+
 processResources {
     inputs.property "version", project.version
-    filesMatching("fabric.mod.json") { expand "version": project.version }
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
 }
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
     options.release = Integer.parseInt(project.java_version)
 }
+
 java {
-    toolchain { languageVersion = JavaLanguageVersion.of(Integer.parseInt(project.java_version)) }
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(Integer.parseInt(project.java_version))
+    }
     withSourcesJar()
 }
