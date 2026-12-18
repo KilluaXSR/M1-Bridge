@@ -1,4 +1,5 @@
 const DEVICE_ID = "m1-phone";
+const PAIR_PAGE = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pair M1 Bridge</title><style>body{font:16px system-ui;max-width:420px;margin:12vh auto;padding:24px;background:#101114;color:#f4f4f5}main{border:1px solid #45464b;border-radius:16px;padding:24px}input,button{box-sizing:border-box;width:100%;padding:14px;margin-top:12px;border-radius:9px;font:inherit}input{background:#1d1f24;color:white;border:1px solid #666}button{background:#eee;color:#111;border:0;font-weight:650}p{color:#b8bac2}</style><main><h2>Pair M1 Bridge</h2><p>Enter the 8-digit pairing code shown in Minecraft chat. It is used once to establish a private device token.</p><form id="f"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required placeholder="8-digit code"><button>Pair device</button></form><p id="result" role="status"></p></main><script>document.getElementById("f").addEventListener("submit",async e=>{e.preventDefault();const out=document.getElementById("result");out.textContent="Pairing…";try{const r=await fetch("/pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:document.getElementById("code").value})});const d=await r.json();out.textContent=r.ok?"Device paired. Return to Minecraft.":(d.error||"Pairing failed.");}catch{out.textContent="Connection failed.";}});</script></html>';
 
 export class M1Relay {
   constructor(state, env) {
@@ -164,6 +165,13 @@ export default {
       return Response.json({ service: "m1-control-bridge", status: "online", control: "relay-pending" }, {
         headers: { "Cache-Control": "no-store" }
       });
+    }
+    if (url.pathname === "/pair" && request.method === "GET") {
+      return new Response(PAIR_PAGE, { headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }});
     }
     const id = env.M1_RELAY.idFromName(DEVICE_ID);
     const stub = env.M1_RELAY.get(id);
