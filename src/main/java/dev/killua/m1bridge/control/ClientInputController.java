@@ -2,7 +2,7 @@ package dev.killua.m1bridge.control;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.KeyMapping;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -68,7 +68,7 @@ public final class ClientInputController {
         if (ticksRemaining == 0) release(client);
     }
 
-    private static void apply(KeyBinding binding, String key) {
+    private static void apply(KeyMapping binding, String key) {
         binding.setDown(heldKeys.contains(key));
     }
 
