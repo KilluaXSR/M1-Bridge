@@ -220,6 +220,8 @@ public final class M1BridgeClient implements ClientModInitializer {
         ClientInputController.stop();
         M1Protocol active = connection;
         if (active != null) active.close();
+        CloudflareRelayClient relay = relayClient;
+        if (relay != null) relay.close();
         LanControlServer server = lanServer;
         if (server != null) server.close();
         WORKER.shutdownNow();
