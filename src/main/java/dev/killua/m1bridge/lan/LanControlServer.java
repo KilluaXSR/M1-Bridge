@@ -236,7 +236,7 @@ public final class LanControlServer implements AutoCloseable {
         Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
         while (interfaces.hasMoreElements()) {
             NetworkInterface network = interfaces.nextElement();
-            if (!network.isUp() || network.isLoopback() || !network.supportsMulticast()) continue;
+            if (!network.isUp() || network.isLoopback()) continue;
             Enumeration<InetAddress> addresses = network.getInetAddresses();
             while (addresses.hasMoreElements()) {
                 InetAddress address = addresses.nextElement();
