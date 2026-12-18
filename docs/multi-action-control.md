@@ -1,73 +1,93 @@
-# Multi-Action Control Engine
+# Player-Agent Architecture and Multi-Action Control
 
-Status: design baseline for `feat/multi-action-control`. No runtime behavior is changed by this document.
+Status: target architecture for M1 Bridge. The input controller is implemented in the current branch but still requires a successful build and in-game validation. Perception and autonomous planning are not implemented yet.
 
-## Goal
+## Product goal
 
-Replace slow one-command/one-response player control with bounded action groups. The controller must support simultaneous movement inputs (forward/back/left/right, jump, sneak, sprint where valid) and camera yaw/pitch updates in one Minecraft client tick. It must also support ordered action sequences and an immediate stop.
+The goal is for an AI agent to play Minecraft as an ordinary player: understand what the player sees and what surrounds them, choose actions toward a user-requested goal, execute those actions through normal player inputs, then inspect the result and adapt.
 
-## Important protocol distinction
+This is not merely a command relay. It is a continuous perception -> reasoning -> action -> feedback loop.
 
-The existing `M1Protocol.sendCommand` deliberately serializes one M1 request at a time because M1 uses a single TCP connection and `<<END` response framing. Sending several M1 commands concurrently would desynchronize replies and is not a valid speed optimization.
+## Four cooperating layers
+
+1. **Perception (eyes):** obtain a screenshot from the actual game view, plus structured world/player observations when available. The screenshot is needed to understand terrain, structures, entities, UI and visual obstacles. Structured data complements the image with precise position, orientation, health, hunger, inventory, dimension and nearby block/entity information.
+2. **Reasoning and planning (brain):** convert a natural-language goal into bounded short-horizon steps. Re-plan after observations rather than assuming the world stayed unchanged.
+3. **Action (body):** apply ordinary player inputs through the Minecraft client tick: simultaneous movement keys, jump/sneak/sprint and camera yaw/pitch, plus supported non-combat interactions.
+4. **Feedback:** observe the result, compare it with the intended outcome, detect failure/stuck states and select the next step.
+
+Neither screenshots alone nor structured game data alone are sufficient. The agent should combine both and retain timestamps so it can detect stale observations.
+
+## Multi-action input model
+
+A control frame represents a short-lived desired input state, not a list of independent commands. Movement keys and camera changes are applied in the client tick window, allowing combinations such as forward + jump + a camera adjustment.
+
+Initial allowed keys: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`.
+
+Constraints:
+- Frames are limited to 1-20 ticks.
+- Camera deltas are bounded to +/-45 degrees per frame; pitch is clamped to the game's valid range.
+- Only the Minecraft client thread touches player and key-mapping objects.
+- Stop has priority over queued frames and releases all held keys on the next client tick.
+- GUI open, missing player/world, timeout, disconnect and shutdown must release held keys.
+- This control API is a prototype until compile and in-game tests pass.
+
+## M1 protocol distinction
+
+The existing M1 TCP interface at `127.0.0.1:26000` supports semantic observations and actions such as `where`, `scan`, `look` and inventory queries. Its response framing is serialized through one connection and `<<END`; concurrent writes to that stream would corrupt response matching.
 
 Therefore:
 - Keep M1 TCP requests serialized.
-- Use a new in-game tick-driven input controller for simultaneous key state and camera updates.
-- Keep M1 commands for semantic tasks such as `where`, `scan`, `look`, inventory and supported interactions.
-- Never claim a batch of sequential M1 commands is simultaneous.
+- Use the tick-driven controller for simultaneous physical input.
+- Use M1 for structured observations and supported semantic interactions.
+- Do not represent several sequential M1 commands as simultaneous actions.
 
-## Proposed action model
+## Observation contract to implement
 
-A control frame is a short-lived desired state, not a pile of independent key taps:
+A future authenticated observation endpoint should return a single timestamped snapshot containing:
+- screenshot of the current game view (bounded dimensions and image format);
+- player position, yaw/pitch, health, hunger and dimension;
+- inventory summary;
+- nearby blocks/entities or scan result where supported;
+- current screen/UI state and whether the world is loaded;
+- capture timestamp and a monotonically increasing observation ID.
 
-```json
-{
-  "id": "unique-command-id",
-  "type": "control",
-  "durationTicks": 8,
-  "keys": ["forward", "jump"],
-  "look": { "yawDelta": 12.0, "pitchDelta": -2.0 }
-}
-```
+The screenshot must be captured from the actual rendered client frame on the correct render/client thread, not inferred from coordinates. Avoid exposing chat secrets, pairing codes or bearer tokens in captured output. Define explicit privacy behavior for screenshots before forwarding them outside the local device.
 
-Allowed initial keys: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`.
-Camera input is expressed as bounded yaw/pitch deltas or a target orientation. Clamp pitch to the game's valid range and validate all numeric values.
+## Planning and execution contract
 
-A sequence is a bounded list of frames with optional observation checkpoints. A stop request clears every held key immediately. All held keys must also clear on disconnect, world unload, timeout, exception, or bridge shutdown.
-
-## Safety and reliability limits
-
-- Do not expose arbitrary shell or Minecraft server commands.
+- Accept a user goal, decompose it into short steps and state the current subgoal.
+- Every step has a bounded duration and an expected observable result.
+- Observe between steps or when a meaningful event occurs.
+- Stop and re-plan when the player is stuck, the expected result is absent, the world changes, or confidence is low.
+- Ask before destructive world edits or replacing existing blocks.
 - Do not add attack/combat automation.
-- Require explicit user confirmation for destructive world edits or block replacement.
-- Enforce small maximum frame duration, sequence length, request body size and rate.
-- Use monotonically unique IDs and deduplication so polling/retries cannot repeat an action.
-- Acknowledge accepted, started, completed, stopped and failed states separately.
-- One active control lease at a time; a newer lease cancels the old one.
-- Expire the lease automatically if no heartbeat arrives.
-- Keep a high-priority stop path that does not wait behind normal work.
+- Do not expose arbitrary shell commands or unrestricted server commands.
+- Keep command IDs, deduplication, cancellation, heartbeat and execution status in the protocol design.
 
-## Low-latency transport direction
+## Low-latency transport
 
-The proposed GitHub polling channel is a bootstrap/fallback, not a real-time input transport. Polling GitHub adds network and API latency and is unsuitable for per-tick movement or camera updates.
+GitHub is for source control, CI builds and task-level development coordination. It is not a real-time gameplay transport.
 
-Use GitHub only to exchange task-level intents/results if needed. For responsive control, the phone should maintain an outbound authenticated connection to a relay, or the iPad browser should connect directly to the phone's LAN WebSocket while ChatGPT uses a supported tool/relay to submit task-level plans. Do not put GitHub tokens or bridge bearer tokens in public files, browser JavaScript, logs, or commits.
+The current local HTTP bridge is a pairing-protected prototype. For responsive control, evolve it to a persistent authenticated local WebSocket or equivalent stream. A remote AI connection will require a separately designed outbound authenticated relay or a supported client-side integration. Do not expose the phone's LAN port to the public internet and never place bearer tokens or GitHub credentials in browser code, logs or commits.
 
-## Implementation stages
+## Implementation roadmap
 
-1. Audit the exact M1 command capabilities and Minecraft 26.2 mapped input APIs.
-2. Implement and test a client-tick input controller with immediate stop and automatic key release.
-3. Add bounded control-frame and sequence endpoints to the authenticated local bridge.
-4. Add command IDs, acknowledgements, cancellation, heartbeat and result reporting.
-5. Benchmark local WebSocket latency separately from GitHub task synchronization.
-6. Only after local control is stable, add a secure remote relay for ChatGPT.
+1. Fix Minecraft 26.2 API compatibility and get a clean CI build.
+2. Validate simultaneous inputs, camera movement, stop priority and key release in the actual FCL client.
+3. Implement timestamped structured observations using M1 (`where`, `scan`, inventory and supported read-only queries).
+4. Implement safe screenshot capture from the rendered game frame and a local authenticated observation endpoint.
+5. Upgrade local transport to a persistent low-latency channel with heartbeat, command IDs and cancellation.
+6. Build the planner/agent loop: observe -> plan -> act -> verify -> re-plan.
+7. Only then design remote ChatGPT/relay integration and measure end-to-end latency.
 
 ## Acceptance tests
 
-- Forward + jump + camera yaw happen during the same tick window.
+- Forward + jump + camera yaw work in the same tick window.
 - Left + forward + sneak can be held together.
-- Stop releases every held key within one client tick.
-- Disconnect/world unload releases every held key.
-- Duplicate request IDs do not repeat actions.
+- Stop takes priority and releases every held key within one client tick.
+- GUI open, disconnect and world unload release all held keys.
 - Invalid keys, excessive durations and out-of-range camera values are rejected.
-- Existing M1 command framing remains serialized and unchanged.
+- M1 TCP framing remains serialized and unchanged.
+- Observation snapshots are timestamped and clearly distinguish unavailable data from empty data.
+- A screenshot corresponds to the same observation window as its structured player state.
+- The planner verifies outcomes rather than assuming commands succeeded.
