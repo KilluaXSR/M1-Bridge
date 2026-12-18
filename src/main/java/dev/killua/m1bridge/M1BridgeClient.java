@@ -3,9 +3,9 @@ package dev.killua.m1bridge;
 import dev.killua.m1bridge.lan.LanControlServer;
 import dev.killua.m1bridge.protocol.M1Protocol;
 import net.fabricmc.api.ClientModInitializer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.ChatFormatting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,7 +71,7 @@ public final class M1BridgeClient implements ClientModInitializer {
         CLIENT_MONITOR.scheduleAtFixedRate(() -> {
             if (!RUNNING.get()) return;
             try {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 client.execute(() -> updateClientState(client));
             } catch (RuntimeException e) {
                 LOGGER.debug("Could not schedule client status check: {}", e.toString());
@@ -79,21 +79,21 @@ public final class M1BridgeClient implements ClientModInitializer {
         }, 1, 1, TimeUnit.SECONDS);
     }
 
-    private static void updateClientState(MinecraftClient client) {
+    private static void updateClientState(Minecraft client) {
         if (!RUNNING.get()) return;
 
         // Deliver notices only on Minecraft's client thread.
         String message;
         while ((message = CHAT_NOTICES.poll()) != null) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("[M1 Bridge] " + message).formatted(Formatting.RED), false);
+                client.player.displayClientMessage(Component.literal("[M1 Bridge] " + message).withStyle(ChatFormatting.RED), false);
             } else {
                 CHAT_NOTICES.add(message);
                 break;
             }
         }
 
-        Object currentWorld = client.world;
+        Object currentWorld = client.level;
         boolean loaded = client.player != null && currentWorld != null;
         worldLoaded = loaded;
 
