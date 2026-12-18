@@ -85,7 +85,9 @@ public final class M1Protocol implements AutoCloseable {
             return List.copyOf(pending.future.get(COMMAND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
             replies.remove(pending);
-            throw new IOException("Timed out waiting for M1 response", e);
+            // A late sentinel could otherwise be mistaken for the next command's reply.
+            close();
+            throw new IOException("Timed out waiting for M1 response; connection was closed to prevent reply desynchronization", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             replies.remove(pending);
@@ -116,7 +118,10 @@ public final class M1Protocol implements AutoCloseable {
             }
             if (!closed.get()) failPending(new IOException("M1 closed the connection"));
         } catch (IOException | RuntimeException e) {
-            if (!closed.get()) failPending(e);
+            if (!closed.get()) {
+                failPending(e);
+                close();
+            }
         }
     }
 
