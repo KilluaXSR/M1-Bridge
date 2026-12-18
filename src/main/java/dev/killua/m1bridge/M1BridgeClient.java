@@ -2,6 +2,7 @@ package dev.killua.m1bridge;
 
 import dev.killua.m1bridge.lan.LanControlServer;
 import dev.killua.m1bridge.control.ClientInputController;
+import dev.killua.m1bridge.relay.CloudflareRelayClient;
 import dev.killua.m1bridge.protocol.M1Protocol;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
@@ -46,6 +47,7 @@ public final class M1BridgeClient implements ClientModInitializer {
 
     private static volatile M1Protocol connection;
     private static volatile LanControlServer lanServer;
+    private static volatile CloudflareRelayClient relayClient;
     private static volatile boolean worldLoaded;
     private static Object observedWorld;
 
@@ -59,6 +61,8 @@ public final class M1BridgeClient implements ClientModInitializer {
             notice("جسر M1 يعمل.");
             notice("صفحة التحكم: " + lanServer.getControlUrl());
             notice("رمز الاقتران: " + lanServer.getPairingCode());
+            relayClient = new CloudflareRelayClient(lanServer::getPairingCode);
+            relayClient.start();
         } catch (IOException e) {
             LOGGER.warn("LAN control page is unavailable: {}", e.getMessage());
             notice("تعذر تشغيل صفحة التحكم: " + e.getMessage());
@@ -187,6 +191,8 @@ public final class M1BridgeClient implements ClientModInitializer {
             }
         }
     }
+
+    public static void notifyUser(String message) { notice(message); }
 
     private static void notice(String message) {
         if (message != null && !message.isBlank()) CHAT_NOTICES.offer(message);
