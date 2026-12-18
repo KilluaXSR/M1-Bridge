@@ -112,6 +112,15 @@ public final class LanControlServer implements AutoCloseable {
                     "{\"token\":\"" + bearerToken + "\"}");
             return;
         }
+        if ("POST".equals(request.method) && "/api/revoke".equals(request.path)) {
+            if (!authorized(request)) {
+                respond(output, 401, "application/json; charset=utf-8", "{\\"error\\":\\"Unauthorized.\\"}");
+                return;
+            }
+            bearerToken = null;
+            respond(output, 200, "application/json; charset=utf-8", "{\\"revoked\\":true}");
+            return;
+        }
         if ("GET".equals(request.method) && "/api/status".equals(request.path)) {
             if (!authorized(request)) {
                 respond(output, 401, "application/json; charset=utf-8", "{\"error\":\"Pair this device first.\"}");
