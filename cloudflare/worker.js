@@ -97,7 +97,7 @@ export class M1Relay {
     }
     let msg;
     try { msg = JSON.parse(raw); } catch { socket.close(1008, "Invalid JSON"); return; }
-    if (msg.type === "hello" && typeof msg.pairingCode === "string") {
+    if (msg.type === "hello" && typeof msg.pairingCode === "string" && typeof msg.token !== "string") {
       if (!/^[0-9]{8}$/.test(msg.pairingCode)) { socket.close(1008, "Invalid pairing code"); return; }
       await this.state.storage.put("pendingPairHash", await sha256(msg.pairingCode));
       await this.state.storage.put("pendingPairExpires", Date.now() + 5 * 60 * 1000);
@@ -107,6 +107,14 @@ export class M1Relay {
     }
     if (msg.type === "hello" && typeof msg.token === "string") {
       if (await this.validToken(msg.token)) {
+        if (msg.pairingCode !== undefined) {
+          if (typeof msg.pairingCode !== "string" || !/^[0-9]{8}$/.test(msg.pairingCode)) {
+            socket.close(1008, "Invalid pairing code");
+            return;
+          }
+          await this.state.storage.put("pendingPairHash", await sha256(msg.pairingCode));
+          await this.state.storage.put("pendingPairExpires", Date.now() + 5 * 60 * 1000);
+        }
         this.authenticated = true;
         socket.send(JSON.stringify({ type: "ready" }));
         return;
