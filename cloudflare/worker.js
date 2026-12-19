@@ -30,13 +30,30 @@ button:disabled{opacity:.4}.status{min-height:24px;color:#b9d5ff;font-size:14px}
 </main>
 <script>
 const pairSection=document.getElementById("pair"),dash=document.getElementById("dashboard"),pairStatus=document.getElementById("pairStatus"),connection=document.getElementById("connection");
-let token=localStorage.getItem("m1_dashboard_token")||"",activeKeys=new Set(),pointerTimer=null,sendChain=Promise.resolve();
+let token=localStorage.getItem("m1_dashboard_token")||"",activeKeys=new Set(),pointerTimer=null,pendingCommand=null,sending=false,pendingYaw=0,pendingPitch=0;
 function showDashboard(){pairSection.style.display="none";dash.style.display="block";refreshStatus();}
 function showPair(){dash.style.display="none";pairSection.style.display="block";}
-async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d;}
+async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",cache:"no-store",headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d;}
 async function refreshStatus(){try{const d=await api("/status");connection.textContent=d.connected?"Phone connected • paired":"Phone is not connected. Open Minecraft and load your world.";if(!d.authorized){token="";localStorage.removeItem("m1_dashboard_token");showPair();}}catch(e){connection.textContent=e.message;}}
 document.getElementById("form").addEventListener("submit",async e=>{e.preventDefault();pairStatus.textContent="Pairing…";try{const d=await api("/pair",{code:document.getElementById("code").value});token=d.token;localStorage.setItem("m1_dashboard_token",token);pairStatus.textContent="Paired successfully.";showDashboard();}catch(err){pairStatus.textContent=err.message;}});
-function send(keys,yawDelta=0,pitchDelta=0){if(!token)return;const now=Date.now(),control=keys.length>0||yawDelta!==0||pitchDelta!==0;const command={type:control?"control":"stop",commandId:crypto.randomUUID(),issuedAt:now,expiresAt:now+2500,...(control?{keys,durationTicks:20,yawDelta,pitchDelta}:{})};sendChain=sendChain.then(()=>api("/command",command)).catch(e=>{connection.textContent=e.message;});return sendChain;}
+function send(keys,yawDelta=0,pitchDelta=0){
+ if(!token)return;
+ pendingCommand={keys:[...keys],yawDelta:(pendingCommand?.yawDelta||0)+yawDelta,pitchDelta:(pendingCommand?.pitchDelta||0)+pitchDelta};
+ pumpCommands();
+}
+async function pumpCommands(){
+ if(sending||!pendingCommand||!token)return;
+ sending=true;
+ try{
+  while(pendingCommand&&token){
+   const next=pendingCommand;pendingCommand=null;
+   const control=next.keys.length>0||next.yawDelta!==0||next.pitchDelta!==0;
+   const command={type:control?"control":"stop",commandId:crypto.randomUUID(),...(control?{keys:next.keys,durationTicks:20,yawDelta:Math.max(-45,Math.min(45,next.yawDelta)),pitchDelta:Math.max(-45,Math.min(45,next.pitchDelta))}:{})};
+   try{await api("/command",command);}
+   catch(e){connection.textContent=e.message;if(e.message.includes("not paired")){token="";localStorage.removeItem("m1_dashboard_token");showPair();break;}}
+  }
+ }finally{sending=false;if(pendingCommand&&token)pumpCommands();}
+}
 function releaseKey(key){activeKeys.delete(key);if(activeKeys.size){send([...activeKeys]);}else{if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}send([]);}}
 function releaseAll(){if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}if(activeKeys.size){activeKeys.clear();send([]);}}
 document.querySelectorAll("[data-key]").forEach(btn=>{
@@ -173,7 +190,7 @@ export class M1Relay {
     if (!this.authenticated || !this.socket || this.socket.readyState !== WebSocket.OPEN) return Response.json({ error: "Phone is not connected and paired" }, { status: 503 });
     let command;
     try { command = await request.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
-    if (!validCommand(command) || command.expiresAt <= Date.now()) return Response.json({ error: "Invalid or expired command" }, { status: 400 });
+    if (!validCommand(command)) return Response.json({ error: "Invalid command payload" }, { status: 400 });
     if (this.seen.has(command.commandId)) return Response.json({ duplicate: true });
     this.seen.add(command.commandId);
     if (this.seen.size > 256) this.seen.delete(this.seen.values().next().value);
@@ -186,8 +203,7 @@ function pageHeaders() {
   return { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
 }
 function validCommand(c) {
-  if (!c || typeof c !== "object" || typeof c.commandId !== "string" || c.commandId.length < 8 || c.commandId.length > 80 ||
-      !Number.isFinite(c.issuedAt) || !Number.isFinite(c.expiresAt) || c.expiresAt <= c.issuedAt || c.expiresAt - c.issuedAt > 10000) return false;
+  if (!c || typeof c !== "object" || typeof c.commandId !== "string" || c.commandId.length < 8 || c.commandId.length > 80) return false;
   if (c.type === "stop") return true;
   if (c.type !== "control" || !Array.isArray(c.keys) || c.keys.length > 7 ||
       !c.keys.every(k => ["forward","back","left","right","jump","sneak","sprint"].includes(k)) ||
