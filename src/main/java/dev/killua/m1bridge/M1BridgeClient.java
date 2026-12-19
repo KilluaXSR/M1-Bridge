@@ -202,6 +202,8 @@ public final class M1BridgeClient implements ClientModInitializer {
         if (server == null) return;
         String freshCode = server.rotatePairingCode();
         notice("تم إنشاء رمز اقتران جديد: " + freshCode);
+        CloudflareRelayClient relay = relayClient;
+        if (relay != null) relay.refreshPairingCode();
     }
 
     public static void showPairingCode() {
