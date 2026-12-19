@@ -26,7 +26,7 @@ public final class LanControlServer implements AutoCloseable {
 
     private final AtomicBoolean running = new AtomicBoolean();
     private final SecureRandom random = new SecureRandom();
-    private final String pairingCode;
+    private volatile String pairingCode;
     private final String bindAddress;
     private volatile String bearerToken;
     private volatile long pairWindowStart;
@@ -37,7 +37,7 @@ public final class LanControlServer implements AutoCloseable {
     public LanControlServer() throws IOException {
         InetAddress address = findPrivateIpv4();
         bindAddress = address.getHostAddress();
-        pairingCode = String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
+        pairingCode = createPairingCode();
         serverSocket = new ServerSocket();
         serverSocket.setReuseAddress(true);
         serverSocket.bind(new InetSocketAddress(address, PORT), 4);
@@ -58,6 +58,16 @@ public final class LanControlServer implements AutoCloseable {
 
     public String getPairingCode() {
         return pairingCode;
+    }
+
+    /** Rotate the one-time code so a previously consumed code cannot be reused. */
+    public synchronized String rotatePairingCode() {
+        pairingCode = createPairingCode();
+        return pairingCode;
+    }
+
+    private String createPairingCode() {
+        return String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
     }
 
     private void acceptLoop() {
@@ -114,6 +124,8 @@ public final class LanControlServer implements AutoCloseable {
                 respond(output, 401, "application/json; charset=utf-8", "{\"error\":\"Incorrect pairing code.\"}");
                 return;
             }
+            // Consume the one-time code immediately after successful validation.
+            rotatePairingCode();
             byte[] bytes = new byte[32];
             random.nextBytes(bytes);
             bearerToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
