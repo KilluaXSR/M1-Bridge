@@ -24,19 +24,19 @@ button:disabled{opacity:.4}.status{min-height:24px;color:#b9d5ff;font-size:14px}
 <button data-key="left">Left</button><button data-key="back">Back</button><button data-key="right">Right</button>
 <button data-key="jump">Jump</button><button data-key="sprint">Sprint</button><button data-key="sneak">Sneak</button>
 </div>
-<div class="row"><button id="stop" class="stop">STOP</button><button id="revoke">Disconnect browser</button></div>
+<h3>Camera</h3><div class="lookpad"><button class="empty" tabindex="-1" aria-hidden="true"> </button><button data-look="up">Look up</button><button class="empty" tabindex="-1" aria-hidden="true"> </button><button data-look="left">Look left</button><button data-look="down">Look down</button><button data-look="right">Look right</button></div>\n<div class="row"><button id="stop" class="stop">STOP</button><button id="revoke">Disconnect browser</button></div>
 <p class="muted">Hold a movement button to move. Commands are short and automatically expire. No attack or world-edit commands are exposed.</p>
 </section>
 </main>
 <script>
 const pairSection=document.getElementById("pair"),dash=document.getElementById("dashboard"),pairStatus=document.getElementById("pairStatus"),connection=document.getElementById("connection");
-let token=localStorage.getItem("m1_dashboard_token")||"",activeKeys=new Set(),pointerTimer=null;
+let token=localStorage.getItem("m1_dashboard_token")||"",activeKeys=new Set(),pointerTimer=null,sendChain=Promise.resolve();
 function showDashboard(){pairSection.style.display="none";dash.style.display="block";refreshStatus();}
 function showPair(){dash.style.display="none";pairSection.style.display="block";}
 async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json",...(token?{"Authorization":"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||"Request failed ("+r.status+")");return d;}
 async function refreshStatus(){try{const d=await api("/status");connection.textContent=d.connected?"Phone connected • paired":"Phone is not connected. Open Minecraft and load your world.";if(!d.authorized){token="";localStorage.removeItem("m1_dashboard_token");showPair();}}catch(e){connection.textContent=e.message;}}
 document.getElementById("form").addEventListener("submit",async e=>{e.preventDefault();pairStatus.textContent="Pairing…";try{const d=await api("/pair",{code:document.getElementById("code").value});token=d.token;localStorage.setItem("m1_dashboard_token",token);pairStatus.textContent="Paired successfully.";showDashboard();}catch(err){pairStatus.textContent=err.message;}});
-async function send(keys){if(!token)return;const now=Date.now();try{await api("/command",{type:keys.length?"control":"stop",commandId:crypto.randomUUID(),issuedAt:now,expiresAt:now+5000,...(keys.length?{keys,durationTicks:20}:{})});}catch(e){connection.textContent=e.message;}}
+function send(keys,yawDelta=0,pitchDelta=0){if(!token)return;const now=Date.now(),control=keys.length>0||yawDelta!==0||pitchDelta!==0;const command={type:control?"control":"stop",commandId:crypto.randomUUID(),issuedAt:now,expiresAt:now+2500,...(control?{keys,durationTicks:20,yawDelta,pitchDelta}:{})};sendChain=sendChain.then(()=>api("/command",command)).catch(e=>{connection.textContent=e.message;});return sendChain;}
 function releaseKey(key){activeKeys.delete(key);if(activeKeys.size){send([...activeKeys]);}else{if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}send([]);}}
 function releaseAll(){if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}if(activeKeys.size){activeKeys.clear();send([]);}}
 document.querySelectorAll("[data-key]").forEach(btn=>{
@@ -46,7 +46,7 @@ document.querySelectorAll("[data-key]").forEach(btn=>{
  btn.addEventListener("pointerdown",start);
  btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);btn.addEventListener("pointerleave",e=>{if(e.buttons===0)releaseKey(key);});
 });
-document.getElementById("stop").addEventListener("click",releaseAll);
+document.querySelectorAll("[data-look]").forEach(btn=>btn.addEventListener("click",()=>{const look=btn.dataset.look;const yaw=look==="left"?10:look==="right"?-10:0;const pitch=look==="up"?-10:look==="down"?10:0;send([...activeKeys],yaw,pitch);}));\ndocument.getElementById("stop").addEventListener("click",releaseAll);
 document.getElementById("revoke").addEventListener("click",()=>{releaseAll();token="";localStorage.removeItem("m1_dashboard_token");showPair();pairStatus.textContent="Browser token cleared. Pair again to reconnect.";});
 if(token)showDashboard();else showPair();
 window.addEventListener("pagehide",releaseAll);window.addEventListener("blur",releaseAll);
