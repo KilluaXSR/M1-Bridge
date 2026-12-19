@@ -41,6 +41,8 @@ public final class CloudflareRelayClient implements AutoCloseable {
         t.setDaemon(true);
         return t;
     });
+    private volatile String status = "connecting";
+    public String getStatus() { return status; }
     private volatile String token;
     private volatile SSLSocket activeSocket;
 
@@ -56,6 +58,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
     private void connectionLoop() {
         while (running.get()) {
             try (SSLSocket socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket()) {
+                status = "connecting";
                 activeSocket = socket;
                 socket.connect(new InetSocketAddress(HOST, PORT), 12000);
                 socket.setSoTimeout(30000);
@@ -78,6 +81,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
                 if (running.get()) M1BridgeClient.LOGGER.warn("Cloudflare relay disconnected: {}", e.getMessage());
             } finally {
                 activeSocket = null;
+                status = "disconnected";
                 ClientInputController.stop();
             }
             if (running.get()) {
@@ -162,16 +166,17 @@ public final class CloudflareRelayClient implements AutoCloseable {
             JsonObject message = JsonParser.parseString(raw).getAsJsonObject();
             String type = message.has("type") ? message.get("type").getAsString() : "";
             switch (type) {
-                case "pair_pending" -> M1BridgeClient.notifyUser(
-                        "اتصال Cloudflare ينتظر الاقتران. افتح https://" + HOST + "/pair وأدخل رمز الاقتران الظاهر في Minecraft.");
+                case "pair_pending" -> { status = "pair_pending"; M1BridgeClient.notifyUser(
+                        "اتصال Cloudflare ينتظر الاقتران. افتح https://" + HOST + "/pair وأدخل رمز الاقتران الظاهر في Minecraft."); }
                 case "paired" -> {
                     String newToken = message.get("token").getAsString();
                     if (newToken.length() < 40 || newToken.length() > 128) throw new IllegalArgumentException("Invalid relay token");
                     token = newToken;
+                    status = "paired";
                     saveToken(newToken);
                     M1BridgeClient.notifyUser("تم اقتران M1 Bridge مع Cloudflare بنجاح.");
                 }
-                case "ready" -> M1BridgeClient.notifyUser("اتصال Cloudflare جاهز.");
+                case "ready" -> { status = "ready"; M1BridgeClient.notifyUser("اتصال Cloudflare جاهز."); }
                 case "control", "stop" -> applyCommand(message);
                 default -> { }
             }
