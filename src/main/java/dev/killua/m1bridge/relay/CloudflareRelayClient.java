@@ -173,6 +173,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
                     if (newToken.length() < 40 || newToken.length() > 128) throw new IllegalArgumentException("Invalid relay token");
                     token = newToken;
                     status = "paired";
+                    M1BridgeClient.rotatePairingCode();
                     saveToken(newToken);
                     M1BridgeClient.notifyUser("تم اقتران M1 Bridge مع Cloudflare بنجاح.");
                 }
