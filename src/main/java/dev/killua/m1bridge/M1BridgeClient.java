@@ -106,6 +106,9 @@ public final class M1BridgeClient implements ClientModInitializer {
         worldLoaded = loaded;
 
         if (currentWorld != observedWorld) {
+            if (currentWorld == null && observedWorld != null) {
+                rotatePairingCode();
+            }
             observedWorld = currentWorld;
             if (loaded) {
                 notice("تم اكتشاف دخول العالم؛ جارٍ تحديث حالة العالم عبر M1...");
@@ -192,6 +195,13 @@ public final class M1BridgeClient implements ClientModInitializer {
                 }
             }
         }
+    }
+
+    public static void rotatePairingCode() {
+        LanControlServer server = lanServer;
+        if (server == null) return;
+        String freshCode = server.rotatePairingCode();
+        notice("تم إنشاء رمز اقتران جديد: " + freshCode);
     }
 
     public static void showPairingCode() {
