@@ -37,17 +37,19 @@ async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET"
 async function refreshStatus(){try{const d=await api("/status");connection.textContent=d.connected?"Phone connected • paired":"Phone is not connected. Open Minecraft and load your world.";if(!d.authorized){token="";localStorage.removeItem("m1_dashboard_token");showPair();}}catch(e){connection.textContent=e.message;}}
 document.getElementById("form").addEventListener("submit",async e=>{e.preventDefault();pairStatus.textContent="Pairing…";try{const d=await api("/pair",{code:document.getElementById("code").value});token=d.token;localStorage.setItem("m1_dashboard_token",token);pairStatus.textContent="Paired successfully.";showDashboard();}catch(err){pairStatus.textContent=err.message;}});
 async function send(keys){if(!token)return;const now=Date.now();try{await api("/command",{type:keys.length?"control":"stop",commandId:crypto.randomUUID(),issuedAt:now,expiresAt:now+5000,...(keys.length?{keys,durationTicks:20}:{})});}catch(e){connection.textContent=e.message;}}
-function release(){if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}if(activeKeys.size){activeKeys.clear();send([]);}}
+function releaseKey(key){activeKeys.delete(key);if(activeKeys.size){send([...activeKeys]);}else{if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}send([]);}}
+function releaseAll(){if(pointerTimer){clearInterval(pointerTimer);pointerTimer=null;}if(activeKeys.size){activeKeys.clear();send([]);}}
 document.querySelectorAll("[data-key]").forEach(btn=>{
  const key=btn.dataset.key;
- const start=e=>{e.preventDefault();if(activeKeys.has(key))return;activeKeys.add(key);send([...activeKeys]);pointerTimer=setInterval(()=>send([...activeKeys]),650);};
+ const start=e=>{e.preventDefault();if(activeKeys.has(key))return;activeKeys.add(key);send([...activeKeys]);if(!pointerTimer)pointerTimer=setInterval(()=>{if(activeKeys.size)send([...activeKeys]);},650);};
+ const end=e=>{e.preventDefault();releaseKey(key);};
  btn.addEventListener("pointerdown",start);
- btn.addEventListener("pointerup",release);btn.addEventListener("pointercancel",release);btn.addEventListener("pointerleave",e=>{if(e.buttons===0)release();});
+ btn.addEventListener("pointerup",end);btn.addEventListener("pointercancel",end);btn.addEventListener("pointerleave",e=>{if(e.buttons===0)releaseKey(key);});
 });
-document.getElementById("stop").addEventListener("click",release);
-document.getElementById("revoke").addEventListener("click",()=>{release();token="";localStorage.removeItem("m1_dashboard_token");showPair();pairStatus.textContent="Browser token cleared. Pair again to reconnect.";});
+document.getElementById("stop").addEventListener("click",releaseAll);
+document.getElementById("revoke").addEventListener("click",()=>{releaseAll();token="";localStorage.removeItem("m1_dashboard_token");showPair();pairStatus.textContent="Browser token cleared. Pair again to reconnect.";});
 if(token)showDashboard();else showPair();
-window.addEventListener("pagehide",release);
+window.addEventListener("pagehide",releaseAll);window.addEventListener("blur",releaseAll);
 </script></body></html>`;
 
 export class M1Relay {
@@ -75,7 +77,8 @@ export class M1Relay {
     }
     if (url.pathname === "/pair" && request.method === "GET") return new Response(PAIR_PAGE, { headers: pageHeaders() });
     if (url.pathname === "/pair" && request.method === "POST") return this.pair(request);
-    if (url.pathname === "/command" && request.method === "POST") return this.forwardCommand(request);
+    if (url.pathname === "/command" && request.method === "POST") return this.forwardCommand(request, false);
+    if (url.pathname === "/queue-command" && request.method === "POST") return this.forwardCommand(request, true);
     if (url.pathname === "/status" && request.method === "GET") return this.status(request);
     return new Response("Not found", { status: 404 });
   }
@@ -153,10 +156,12 @@ export class M1Relay {
     return Response.json({ paired: true, token }, { headers: { "Cache-Control": "no-store" } });
   }
 
-  async forwardCommand(request) {
-    const auth = request.headers.get("Authorization") || "";
-    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-    if (!token || !(await this.validToken(token))) return Response.json({ error: "Browser is not paired. Pair again." }, { status: 401 });
+  async forwardCommand(request, internal = false) {
+    if (!internal) {
+      const auth = request.headers.get("Authorization") || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+      if (!token || !(await this.validToken(token))) return Response.json({ error: "Browser is not paired. Pair again." }, { status: 401 });
+    }
     if (!this.authenticated || !this.socket || this.socket.readyState !== WebSocket.OPEN) return Response.json({ error: "Phone is not connected and paired" }, { status: 503 });
     let command;
     try { command = await request.json(); } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
@@ -209,7 +214,7 @@ export default {
   async queue(batch, env) {
     const id = env.M1_RELAY.idFromName(DEVICE_ID), stub = env.M1_RELAY.get(id);
     for (const message of batch.messages) {
-      const response = await stub.fetch("https://relay/command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message.body) });
+      const response = await stub.fetch("https://relay/queue-command", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(message.body) });
       if (!response.ok) message.retry({ delaySeconds: 2 }); else message.ack();
     }
   }
