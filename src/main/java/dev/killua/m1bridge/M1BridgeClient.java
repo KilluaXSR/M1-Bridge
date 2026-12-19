@@ -1,6 +1,7 @@
 package dev.killua.m1bridge;
 
 import dev.killua.m1bridge.lan.LanControlServer;
+import dev.killua.m1bridge.control.BridgeKeys;
 import dev.killua.m1bridge.control.ClientInputController;
 import dev.killua.m1bridge.relay.CloudflareRelayClient;
 import dev.killua.m1bridge.protocol.M1Protocol;
@@ -54,6 +55,7 @@ public final class M1BridgeClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientInputController.initialize();
+        BridgeKeys.initialize();
         LOGGER.info("M1 Bridge loaded; waiting for M1's endpoint at 127.0.0.1:26000.");
         try {
             lanServer = new LanControlServer();
@@ -190,6 +192,23 @@ public final class M1BridgeClient implements ClientModInitializer {
                 }
             }
         }
+    }
+
+    public static void showPairingCode() {
+        LanControlServer server = lanServer;
+        if (server == null) {
+            notice("رمز الاقتران غير متاح: خادم الجسر لم يبدأ.");
+            return;
+        }
+        notice("رمز الاقتران الحالي: " + server.getPairingCode());
+        notice("صفحة الاقتران: https://m1-control-bridge.m1-control-bridge.workers.dev/pair");
+    }
+
+    public static void showConnectionStatus() {
+        CloudflareRelayClient relay = relayClient;
+        notice("M1: " + (isM1Connected() ? "متصل" : "غير متصل"));
+        notice("العالم: " + (worldLoaded ? "مفتوح" : "غير مفتوح"));
+        notice("Cloudflare: " + (relay == null ? "غير متاح" : relay.getStatus()));
     }
 
     public static void notifyUser(String message) { notice(message); }
