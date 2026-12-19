@@ -3,6 +3,7 @@ package dev.killua.m1bridge.lan;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.killua.m1bridge.M1BridgeClient;
+import dev.killua.m1bridge.control.ClientInputController;
 
 import java.io.*;
 import java.net.*;
@@ -25,7 +26,7 @@ public final class LanControlServer implements AutoCloseable {
 
     private final AtomicBoolean running = new AtomicBoolean();
     private final SecureRandom random = new SecureRandom();
-    private final String pairingCode;
+    private volatile String pairingCode;
     private final String bindAddress;
     private volatile String bearerToken;
     private volatile long pairWindowStart;
@@ -36,7 +37,7 @@ public final class LanControlServer implements AutoCloseable {
     public LanControlServer() throws IOException {
         InetAddress address = findPrivateIpv4();
         bindAddress = address.getHostAddress();
-        pairingCode = String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
+        pairingCode = createPairingCode();
         serverSocket = new ServerSocket();
         serverSocket.setReuseAddress(true);
         serverSocket.bind(new InetSocketAddress(address, PORT), 4);
@@ -57,6 +58,16 @@ public final class LanControlServer implements AutoCloseable {
 
     public String getPairingCode() {
         return pairingCode;
+    }
+
+    /** Rotate the one-time code so a previously consumed code cannot be reused. */
+    public synchronized String rotatePairingCode() {
+        pairingCode = createPairingCode();
+        return pairingCode;
+    }
+
+    private String createPairingCode() {
+        return String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
     }
 
     private void acceptLoop() {
@@ -113,6 +124,8 @@ public final class LanControlServer implements AutoCloseable {
                 respond(output, 401, "application/json; charset=utf-8", "{\"error\":\"Incorrect pairing code.\"}");
                 return;
             }
+            // Consume the one-time code immediately after successful validation.
+            rotatePairingCode();
             byte[] bytes = new byte[32];
             random.nextBytes(bytes);
             bearerToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -136,6 +149,49 @@ public final class LanControlServer implements AutoCloseable {
             }
             respond(output, 200, "application/json; charset=utf-8",
                     "{\"connected\":" + M1BridgeClient.isM1Connected() + "}");
+            return;
+        }
+
+        if ("POST".equals(request.method) && "/api/stop".equals(request.path)) {
+            if (!authorized(request)) {
+                respond(output, 401, "application/json; charset=utf-8", "{\"error\":\"Unauthorized.\"}");
+                return;
+            }
+            ClientInputController.stop();
+            respond(output, 200, "application/json; charset=utf-8", "{\"stopQueued\":true}");
+            return;
+        }
+        if ("POST".equals(request.method) && "/api/control".equals(request.path)) {
+            if (!authorized(request)) {
+                respond(output, 401, "application/json; charset=utf-8", "{\"error\":\"Unauthorized.\"}");
+                return;
+            }
+            try {
+                JsonObject body = JsonParser.parseString(request.body).getAsJsonObject();
+                var keyJson = body.getAsJsonArray("keys");
+                Set<String> keys = new HashSet<>();
+                if (keyJson == null || keyJson.size() > 7) throw new IllegalArgumentException();
+                for (var element : keyJson) {
+                    if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()
+                            || !keys.add(element.getAsString())) throw new IllegalArgumentException();
+                }
+                int ticks = body.has("durationTicks") ? body.get("durationTicks").getAsInt() : 1;
+                float yaw = body.has("yawDelta") ? body.get("yawDelta").getAsFloat() : 0.0f;
+                float pitch = body.has("pitchDelta") ? body.get("pitchDelta").getAsFloat() : 0.0f;
+                if (!M1BridgeClient.isWorldLoaded()) {
+                    respond(output, 503, "application/json; charset=utf-8", "{\"error\":\"Minecraft world is not loaded.\"}");
+                    return;
+                }
+                if (!ClientInputController.submit(keys, ticks, yaw, pitch)) {
+                    respond(output, 400, "application/json; charset=utf-8",
+                            "{\"error\":\"Invalid frame: allowed keys only, 1-20 ticks, look delta +/-45 degrees.\"}");
+                    return;
+                }
+                respond(output, 200, "application/json; charset=utf-8",
+                        "{\"accepted\":true,\"durationTicks\":" + ticks + "}");
+            } catch (RuntimeException e) {
+                respond(output, 400, "application/json; charset=utf-8", "{\"error\":\"Malformed control frame.\"}");
+            }
             return;
         }
         if ("POST".equals(request.method) && "/api/command".equals(request.path)) {

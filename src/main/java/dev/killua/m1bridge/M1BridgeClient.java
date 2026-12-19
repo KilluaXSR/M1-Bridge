@@ -1,6 +1,9 @@
 package dev.killua.m1bridge;
 
 import dev.killua.m1bridge.lan.LanControlServer;
+import dev.killua.m1bridge.control.BridgeKeys;
+import dev.killua.m1bridge.control.ClientInputController;
+import dev.killua.m1bridge.relay.CloudflareRelayClient;
 import dev.killua.m1bridge.protocol.M1Protocol;
 import net.fabricmc.api.ClientModInitializer;
 import net.minecraft.client.Minecraft;
@@ -45,11 +48,14 @@ public final class M1BridgeClient implements ClientModInitializer {
 
     private static volatile M1Protocol connection;
     private static volatile LanControlServer lanServer;
+    private static volatile CloudflareRelayClient relayClient;
     private static volatile boolean worldLoaded;
     private static Object observedWorld;
 
     @Override
     public void onInitializeClient() {
+        ClientInputController.initialize();
+        BridgeKeys.initialize();
         LOGGER.info("M1 Bridge loaded; waiting for M1's endpoint at 127.0.0.1:26000.");
         try {
             lanServer = new LanControlServer();
@@ -57,6 +63,8 @@ public final class M1BridgeClient implements ClientModInitializer {
             notice("جسر M1 يعمل.");
             notice("صفحة التحكم: " + lanServer.getControlUrl());
             notice("رمز الاقتران: " + lanServer.getPairingCode());
+            relayClient = new CloudflareRelayClient(lanServer::getPairingCode);
+            relayClient.start();
         } catch (IOException e) {
             LOGGER.warn("LAN control page is unavailable: {}", e.getMessage());
             notice("تعذر تشغيل صفحة التحكم: " + e.getMessage());
@@ -98,6 +106,9 @@ public final class M1BridgeClient implements ClientModInitializer {
         worldLoaded = loaded;
 
         if (currentWorld != observedWorld) {
+            if (currentWorld == null && observedWorld != null) {
+                rotatePairingCode();
+            }
             observedWorld = currentWorld;
             if (loaded) {
                 notice("تم اكتشاف دخول العالم؛ جارٍ تحديث حالة العالم عبر M1...");
@@ -186,6 +197,34 @@ public final class M1BridgeClient implements ClientModInitializer {
         }
     }
 
+    public static void rotatePairingCode() {
+        LanControlServer server = lanServer;
+        if (server == null) return;
+        String freshCode = server.rotatePairingCode();
+        notice("تم إنشاء رمز اقتران جديد: " + freshCode);
+        CloudflareRelayClient relay = relayClient;
+        if (relay != null) relay.refreshPairingCode();
+    }
+
+    public static void showPairingCode() {
+        LanControlServer server = lanServer;
+        if (server == null) {
+            notice("رمز الاقتران غير متاح: خادم الجسر لم يبدأ.");
+            return;
+        }
+        notice("رمز الاقتران الحالي: " + server.getPairingCode());
+        notice("صفحة الاقتران: https://m1-control-bridge.m1-control-bridge.workers.dev/pair");
+    }
+
+    public static void showConnectionStatus() {
+        CloudflareRelayClient relay = relayClient;
+        notice("M1: " + (isM1Connected() ? "متصل" : "غير متصل"));
+        notice("العالم: " + (worldLoaded ? "مفتوح" : "غير مفتوح"));
+        notice("Cloudflare: " + (relay == null ? "غير متاح" : relay.getStatus()));
+    }
+
+    public static void notifyUser(String message) { notice(message); }
+
     private static void notice(String message) {
         if (message != null && !message.isBlank()) CHAT_NOTICES.offer(message);
     }
@@ -198,6 +237,10 @@ public final class M1BridgeClient implements ClientModInitializer {
         return active.sendCommand(command);
     }
 
+    public static boolean isWorldLoaded() {
+        return worldLoaded;
+    }
+
     public static boolean isM1Connected() {
         M1Protocol active = connection;
         return active != null && active.isConnected();
@@ -205,8 +248,11 @@ public final class M1BridgeClient implements ClientModInitializer {
 
     private static void shutdown() {
         if (!RUNNING.compareAndSet(true, false)) return;
+        ClientInputController.stop();
         M1Protocol active = connection;
         if (active != null) active.close();
+        CloudflareRelayClient relay = relayClient;
+        if (relay != null) relay.close();
         LanControlServer server = lanServer;
         if (server != null) server.close();
         WORKER.shutdownNow();

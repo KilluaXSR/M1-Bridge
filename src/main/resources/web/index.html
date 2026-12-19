@@ -8,14 +8,34 @@
 <style>
 :root{color-scheme:dark;--bg:#101114;--panel:#191b20;--line:#343740;--text:#f3f4f6;--muted:#a3a7b0;--silver:#c5c9d1;--accent:#e4e7ed}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#343943 0,var(--bg) 55%);color:var(--text);font:16px system-ui,-apple-system,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
-main{max-width:560px;margin:0 auto;padding:34px 0 40px}.brand{letter-spacing:.22em;text-transform:uppercase;font-size:12px;color:var(--silver)}h1{font-size:28px;font-weight:600;margin:8px 0 4px}.sub{color:var(--muted);margin:0 0 24px}.panel{background:linear-gradient(145deg,#202329,#15171b);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 12px 35px #0005}.status{display:flex;align-items:center;gap:10px}.dot{width:9px;height:9px;border-radius:50%;background:#d6a94a}.dot.on{background:#7cc69b}.muted{color:var(--muted);font-size:14px}label{display:block;color:var(--muted);font-size:13px;margin:14px 0 7px}input,button{width:100%;border-radius:12px;padding:14px;font:inherit}input{color:var(--text);background:#101216;border:1px solid var(--line);outline:none}input:focus{border-color:#aeb4c0}button{border:1px solid #d9dde5;background:linear-gradient(135deg,#e6e8ed,#aeb4c0);color:#15171b;font-weight:650;margin-top:12px}button.secondary{background:#252830;border-color:var(--line);color:var(--text)}button:disabled{opacity:.45}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101216;border:1px solid var(--line);border-radius:12px;padding:12px;min-height:70px;color:#dce0e7;font-size:13px}.hidden{display:none}.foot{color:var(--muted);font-size:12px;text-align:center;margin-top:22px}
+main{max-width:560px;margin:0 auto;padding:34px 0 40px}.brand{letter-spacing:.22em;text-transform:uppercase;font-size:12px;color:var(--silver)}h1{font-size:28px;font-weight:600;margin:8px 0 4px}.sub{color:var(--muted);margin:0 0 24px}.panel{background:linear-gradient(145deg,#202329,#15171b);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 12px 35px #0005}.status{display:flex;align-items:center;gap:10px}.dot{width:9px;height:9px;border-radius:50%;background:#d6a94a}.dot.on{background:#7cc69b}.muted{color:var(--muted);font-size:14px}label{display:block;color:var(--muted);font-size:13px;margin:14px 0 7px}input,button{width:100%;border-radius:12px;padding:14px;font:inherit}input{color:var(--text);background:#101216;border:1px solid var(--line);outline:none}input:focus{border-color:#aeb4c0}button{border:1px solid #d9dde5;background:linear-gradient(135deg,#e6e8ed,#aeb4c0);color:#15171b;font-weight:650;margin-top:12px}button.secondary{background:#252830;border-color:var(--line);color:var(--text)}button:disabled{opacity:.45}.keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.keys label{display:flex;align-items:center;gap:8px;margin:4px 0;padding:10px;border:1px solid var(--line);border-radius:10px;background:#111318}.keys input{width:18px;height:18px;accent-color:#c5c9d1}.row{display:flex;gap:10px}.row button{flex:1}hr{border:0;border-top:1px solid var(--line);margin:22px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101216;border:1px solid var(--line);border-radius:12px;padding:12px;min-height:70px;color:#dce0e7;font-size:13px}.hidden{display:none}.foot{color:var(--muted);font-size:12px;text-align:center;margin-top:22px}
 </style>
 </head>
 <body><main>
 <div class="brand">M1 / Local Link</div><h1>Bridge Control</h1><p class="sub">Private control surface for your Minecraft world.</p>
 <section class="panel"><div class="status"><span id="dot" class="dot"></span><strong id="status">Not paired</strong></div><p id="detail" class="muted">Connect only on your trusted home Wi-Fi network.</p></section>
 <section class="panel" id="pairPanel"><h2>Pair this device</h2><label for="code">8-digit pairing code shown in the FCL game log</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="00000000"><button id="pair">Pair iPad</button></section>
-<section class="panel hidden" id="controlPanel"><h2>Send an M1 command</h2><label for="command">Command</label><input id="command" autocomplete="off" placeholder="where"><button id="send">Send command</button><button class="secondary" id="refresh">Refresh status</button><label>Response</label><pre id="output">No command sent yet.</pre><button class="secondary" id="revoke">Forget this pairing</button></section>
+<section class="panel hidden" id="controlPanel">
+<h2>Multi-action controls</h2>
+<p class="muted">Choose several inputs, then apply them together for a short frame.</p>
+<div class="keys">
+<label><input type="checkbox" class="key" value="forward"> Forward</label>
+<label><input type="checkbox" class="key" value="back"> Back</label>
+<label><input type="checkbox" class="key" value="left"> Left</label>
+<label><input type="checkbox" class="key" value="right"> Right</label>
+<label><input type="checkbox" class="key" value="jump"> Jump</label>
+<label><input type="checkbox" class="key" value="sneak"> Sneak</label>
+<label><input type="checkbox" class="key" value="sprint"> Sprint</label>
+</div>
+<label for="ticks">Duration: 10 ticks (about half a second)</label>
+<input id="ticks" type="range" min="1" max="20" value="10">
+<div class="row"><button id="lookLeft" class="secondary">Look left</button><button id="lookRight" class="secondary">Look right</button></div>
+<div class="row"><button id="lookUp" class="secondary">Look up</button><button id="lookDown" class="secondary">Look down</button></div>
+<button id="apply">Apply selected actions together</button>
+<button id="stop" class="secondary">STOP NOW</button>
+<pre id="controlOutput">Ready. Select one or more actions.</pre>
+<hr>
+<h2>Send an M1 command</h2><label for="command">Command</label><input id="command" autocomplete="off" placeholder="where"><button id="send">Send command</button><button class="secondary" id="refresh">Refresh status</button><label>Response</label><pre id="output">No command sent yet.</pre><button class="secondary" id="revoke">Forget this pairing</button></section>
 <p class="foot">Local network only · No cloud account · Keep your pairing code private</p>
 </main>
 <script>
@@ -24,6 +44,13 @@ function setStatus(ok,text,detail){$('dot').classList.toggle('on',ok);$('status'
 async function api(path,method='GET',body=null){const headers={};if(token)headers.Authorization='Bearer '+token;if(body){headers['Content-Type']='application/json'}const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});const data=await r.json().catch(()=>({error:'Invalid server response'}));if(!r.ok)throw new Error(data.error||('HTTP '+r.status));return data}
 async function refresh(){try{const s=await api('/api/status');setStatus(s.connected,s.connected?'M1 connected':'Paired · M1 not connected',s.connected?'World connection is available.':'Open a Minecraft world to activate M1.');$('pairPanel').classList.add('hidden');$('controlPanel').classList.remove('hidden')}catch(e){if(token){token=null;sessionStorage.removeItem('m1-token')}setStatus(false,'Not paired','Enter the pairing code from the FCL log.');$('pairPanel').classList.remove('hidden');$('controlPanel').classList.add('hidden')}}
 $('pair').onclick=async()=>{try{const code=$('code').value.trim();if(!/^\d{8}$/.test(code))throw new Error('Enter all 8 digits.');const d=await api('/api/pair','POST',{code});token=d.token;sessionStorage.setItem('m1-token',token);$('code').value='';await refresh()}catch(e){setStatus(false,'Pairing failed',e.message)}};
+async function sendFrame(keys,yawDelta=0,pitchDelta=0){return api('/api/control','POST',{keys,durationTicks:Number($('ticks').value),yawDelta,pitchDelta})}
+$('apply').onclick=async()=>{const keys=[...document.querySelectorAll('.key:checked')].map(x=>x.value);$('apply').disabled=true;try{const d=await sendFrame(keys);$('controlOutput').textContent='Accepted: '+keys.join(' + ')+' ('+d.durationTicks+' ticks)'}catch(e){$('controlOutput').textContent='Control error: '+e.message}finally{$('apply').disabled=false}};
+$('stop').onclick=async()=>{try{await api('/api/stop','POST',{});$('controlOutput').textContent='Stop requested.'}catch(e){$('controlOutput').textContent='Stop error: '+e.message}};
+$('lookLeft').onclick=async()=>{try{await sendFrame([], -15, 0);$('controlOutput').textContent='Camera: left 15°'}catch(e){$('controlOutput').textContent=e.message}};
+$('lookRight').onclick=async()=>{try{await sendFrame([], 15, 0);$('controlOutput').textContent='Camera: right 15°'}catch(e){$('controlOutput').textContent=e.message}};
+$('lookUp').onclick=async()=>{try{await sendFrame([], 0, -10);$('controlOutput').textContent='Camera: up 10°'}catch(e){$('controlOutput').textContent=e.message}};
+$('lookDown').onclick=async()=>{try{await sendFrame([], 0, 10);$('controlOutput').textContent='Camera: down 10°'}catch(e){$('controlOutput').textContent=e.message}};
 $('send').onclick=async()=>{const command=$('command').value.trim();if(!command)return; $('send').disabled=true;try{const d=await api('/api/command','POST',{command});$('output').textContent=(d.lines||[]).join('\n')||'(empty response)'}catch(e){$('output').textContent='Error: '+e.message}finally{$('send').disabled=false}};
 $('refresh').onclick=refresh;$('revoke').onclick=async()=>{try{await api('/api/revoke','POST',{});}catch(e){}token=null;sessionStorage.removeItem('m1-token');$('output').textContent='Pairing revoked on the phone.';refresh()};if(token)refresh();
 </script></body></html>
