@@ -14,7 +14,7 @@ This directory contains the Cloudflare Worker source for the M1 remote relay.
 - Durable Object class: M1Relay
 - SQLite migration: new_sqlite_classes: [M1Relay]
 - Queue consumer: existing queue m1-control-commands, consumer type worker, script m1-control-bridge
-- Configure a small max_wait_time_ms, modest batch size, and bounded retries.
+- Configure a small max_wait_time_ms, modest batch size, and bounded retries. The browser sends authenticated commands directly to `/command`; Queue messages use the internal Durable Object `/queue-command` path.
 
 ## Command envelope
 Control: { type: control, commandId, issuedAt, expiresAt, keys, durationTicks, yawDelta, pitchDelta }
