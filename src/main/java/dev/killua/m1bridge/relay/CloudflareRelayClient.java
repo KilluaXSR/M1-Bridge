@@ -193,12 +193,10 @@ public final class CloudflareRelayClient implements AutoCloseable {
 
     private void applyCommand(JsonObject command) {
         String id = command.has("commandId") ? command.get("commandId").getAsString() : "";
-        long issuedAt = command.has("issuedAt") ? command.get("issuedAt").getAsLong() : 0;
-        long expiresAt = command.has("expiresAt") ? command.get("expiresAt").getAsLong() : 0;
-        long now = System.currentTimeMillis();
-        if (id.length() < 8 || id.length() > 80 || issuedAt > now + 2000 ||
-                now - issuedAt > 10000 || expiresAt < now || expiresAt <= issuedAt ||
-                expiresAt - issuedAt > 10000 || !remember(id)) return;
+        // Commands arrive over an authenticated live WebSocket. Do not compare
+        // browser and phone wall clocks; their clocks can legitimately differ.
+        // The input controller independently bounds every control frame to 20 ticks.
+        if (id.length() < 8 || id.length() > 80 || !remember(id)) return;
         if ("stop".equals(command.get("type").getAsString())) {
             ClientInputController.stop();
             return;
