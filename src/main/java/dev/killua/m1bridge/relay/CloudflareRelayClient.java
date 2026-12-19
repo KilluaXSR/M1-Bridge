@@ -45,6 +45,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
     public String getStatus() { return status; }
     private volatile String token;
     private volatile SSLSocket activeSocket;
+    private volatile OutputStream activeOutput;
 
     public CloudflareRelayClient(Supplier<String> pairingCode) {
         this.pairingCode = pairingCode;
@@ -66,6 +67,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
                 InputStream input = new BufferedInputStream(socket.getInputStream());
                 OutputStream output = new BufferedOutputStream(socket.getOutputStream());
                 performUpgrade(input, output);
+                activeOutput = output;
                 String currentToken = token;
                 if (currentToken != null && !currentToken.isBlank()) {
                     sendText(output, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\"}");
@@ -81,6 +83,7 @@ public final class CloudflareRelayClient implements AutoCloseable {
                 if (running.get()) M1BridgeClient.LOGGER.warn("Cloudflare relay disconnected: {}", e.getMessage());
             } finally {
                 activeSocket = null;
+                activeOutput = null;
                 status = "disconnected";
                 ClientInputController.stop();
             }
@@ -219,24 +222,43 @@ public final class CloudflareRelayClient implements AutoCloseable {
         return true;
     }
 
+    /** Publish a rotated one-time pairing code to the already-open relay socket. */
+    public void refreshPairingCode() {
+        if (token != null && !token.isBlank()) return;
+        OutputStream output = activeOutput;
+        if (output == null || !running.get()) return;
+        String code = pairingCode.get();
+        if (code == null || !code.matches("[0-9]{8}")) return;
+        try {
+            sendText(output, "{\"type\":\"hello\",\"pairingCode\":\"" + code + "\"}");
+            status = "pair_pending";
+        } catch (IOException e) {
+            M1BridgeClient.LOGGER.warn("Could not refresh Cloudflare pairing code: {}", e.getMessage());
+            SSLSocket socket = activeSocket;
+            if (socket != null) try { socket.close(); } catch (IOException ignored) { }
+        }
+    }
+
     private void sendText(OutputStream output, String text) throws IOException {
         sendFrame(output, 1, text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void sendFrame(OutputStream output, int opcode, byte[] payload) throws IOException {
         if (payload.length > MAX_FRAME) throw new IOException("Frame too large");
-        output.write(0x80 | opcode);
-        if (payload.length < 126) output.write(0x80 | payload.length);
-        else {
-            output.write(0x80 | 126);
-            output.write((payload.length >>> 8) & 0xff);
-            output.write(payload.length & 0xff);
+        synchronized (output) {
+            output.write(0x80 | opcode);
+            if (payload.length < 126) output.write(0x80 | payload.length);
+            else {
+                output.write(0x80 | 126);
+                output.write((payload.length >>> 8) & 0xff);
+                output.write(payload.length & 0xff);
+            }
+            byte[] mask = new byte[4];
+            random.nextBytes(mask);
+            output.write(mask);
+            for (int i = 0; i < payload.length; i++) output.write(payload[i] ^ mask[i & 3]);
+            output.flush();
         }
-        byte[] mask = new byte[4];
-        random.nextBytes(mask);
-        output.write(mask);
-        for (int i = 0; i < payload.length; i++) output.write(payload[i] ^ mask[i & 3]);
-        output.flush();
     }
 
     private String readToken() {
