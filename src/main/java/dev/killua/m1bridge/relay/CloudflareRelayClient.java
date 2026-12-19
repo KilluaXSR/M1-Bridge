@@ -70,7 +70,9 @@ public final class CloudflareRelayClient implements AutoCloseable {
                 activeOutput = output;
                 String currentToken = token;
                 if (currentToken != null && !currentToken.isBlank()) {
-                    sendText(output, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\"}");
+                    String code = pairingCode.get();
+                    if (code == null || !code.matches("[0-9]{8}")) throw new IOException("Pairing code unavailable");
+                    sendText(output, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\",\"pairingCode\":\"" + code + "\"}");
                 } else {
                     String code = pairingCode.get();
                     if (code == null || !code.matches("[0-9]{8}")) throw new IOException("Pairing code unavailable");
@@ -224,14 +226,19 @@ public final class CloudflareRelayClient implements AutoCloseable {
 
     /** Publish a rotated one-time pairing code to the already-open relay socket. */
     public void refreshPairingCode() {
-        if (token != null && !token.isBlank()) return;
         OutputStream output = activeOutput;
         if (output == null || !running.get()) return;
         String code = pairingCode.get();
         if (code == null || !code.matches("[0-9]{8}")) return;
         try {
-            sendText(output, "{\"type\":\"hello\",\"pairingCode\":\"" + code + "\"}");
-            status = "pair_pending";
+            String currentToken = token;
+            if (currentToken != null && !currentToken.isBlank()) {
+                sendText(output, "{\"type\":\"hello\",\"token\":\"" + currentToken + "\",\"pairingCode\":\"" + code + "\"}");
+                status = "ready";
+            } else {
+                sendText(output, "{\"type\":\"hello\",\"pairingCode\":\"" + code + "\"}");
+                status = "pair_pending";
+            }
         } catch (IOException e) {
             M1BridgeClient.LOGGER.warn("Could not refresh Cloudflare pairing code: {}", e.getMessage());
             SSLSocket socket = activeSocket;
